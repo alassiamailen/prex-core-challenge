@@ -10,4 +10,7 @@ pub enum CommonError {
     FileWriteFailed,
     Forbiden,
     InvalidAmount,
+    ModelProviderError,
+    SerializationError,
+    MaxToolIterationsReached,
 }

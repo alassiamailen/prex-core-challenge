@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod client_balance_dto;
 pub mod client_info_dto;
 pub mod new_client_dto;

@@ -28,6 +28,8 @@ pub const CLIENT_TRANSACTIONS_BY_PERIOD_PATH: &str = "/{id}/period";
 /// Get Client Transaction Summary Path
 pub const CLIENT_TRANSACTION_SUMMARY_PATH: &str = "/{id}/summary";
 
+/// Maximum number of tool execution rounds
+pub const MAX_TOOL_ITERATIONS: usize = 5;
 /// Unit tests cases
 #[cfg(test)]
 mod tests {
@@ -53,5 +55,6 @@ mod tests {
         );
         assert_eq!("/{id}/period", CLIENT_TRANSACTIONS_BY_PERIOD_PATH);
         assert_eq!("/{id}/summary", CLIENT_TRANSACTION_SUMMARY_PATH);
+        assert_eq!(5, MAX_TOOL_ITERATIONS);
     }
 }
