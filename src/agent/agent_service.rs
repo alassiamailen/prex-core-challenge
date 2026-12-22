@@ -1,3 +1,4 @@
+use crate::agent::prompt::system_prompt::SYSTEM_PROMPT;
 use crate::agent::provider::model_provider::DynModelProvider;
 use crate::agent::tools::client_tools::DynClientTools;
 use crate::constants::constants::MAX_TOOL_ITERATIONS;
@@ -8,6 +9,7 @@ use crate::dto::agent::tool_definition_dto::ToolDefinition;
 use crate::errors::common_error::CommonError;
 use crate::model::user_model::User;
 use async_trait::async_trait;
+use log::debug;
 use mockall::automock;
 use serde_json::json;
 use std::sync::Arc;
@@ -45,6 +47,19 @@ impl AgentService {
 impl AgentServiceTrait for AgentService {
     /// Process a user message
     async fn process_message(&self, user: &User, message: String) -> Result<String, CommonError> {
+        debug!("process_message - start");
+
+        // Create system message with the agent instructions
+        let system_message = ModelMessage {
+            // message role
+            role: ModelRole::System,
+            // system prompt content
+            content: Some(SYSTEM_PROMPT.to_string()),
+            // tool calls requested by the model
+            tool_calls: vec![],
+            // tool call id this message responds to
+            tool_call_id: None,
+        };
         let user_message = ModelMessage {
             // message role
             role: ModelRole::User,
@@ -55,10 +70,11 @@ impl AgentServiceTrait for AgentService {
             // tool call id this message responds to
             tool_call_id: None,
         };
+
         // package's model
         let mut request = ModelRequest {
             // conversation messages
-            messages: vec![user_message],
+            messages: vec![system_message, user_message],
             // available tools
             tools: Self::get_available_tools(),
         };
@@ -193,24 +209,36 @@ mod tests {
             .expect_generate()
             .times(2)
             .returning(move |request| {
-                // Validate first model request
-                if request.messages.len() == 1 {
-                    assert_eq!(request.messages[0].role, ModelRole::User);
-                }
+                // Validate messages sent in each round
+                match request.messages.len() {
+                    // First model request
+                    2 => {
+                        // System prompt must be the first message
+                        assert_eq!(request.messages[0].role, ModelRole::System);
+                        assert_eq!(request.messages[0].content.as_deref(), Some(SYSTEM_PROMPT));
 
-                // Validate second model request
-                if request.messages.len() == 4 {
-                    // Assistant response containing both tool calls
-                    assert_eq!(request.messages[1].role, ModelRole::Assistant);
-                    assert_eq!(request.messages[1].tool_calls.len(), 2);
+                        // User message
+                        assert_eq!(request.messages[1].role, ModelRole::User);
+                    }
+                    // Second model request
+                    5 => {
+                        // System prompt must remain first
+                        assert_eq!(request.messages[0].role, ModelRole::System);
 
-                    // First tool result
-                    assert_eq!(request.messages[2].role, ModelRole::Tool);
-                    assert_eq!(request.messages[2].tool_call_id.as_deref(), Some("call_1"));
+                        // Assistant response containing both tool calls
+                        assert_eq!(request.messages[2].role, ModelRole::Assistant);
+                        assert_eq!(request.messages[2].tool_calls.len(), 2);
 
-                    // Second tool result
-                    assert_eq!(request.messages[3].role, ModelRole::Tool);
-                    assert_eq!(request.messages[3].tool_call_id.as_deref(), Some("call_2"));
+                        // First tool result
+                        assert_eq!(request.messages[3].role, ModelRole::Tool);
+                        assert_eq!(request.messages[3].tool_call_id.as_deref(), Some("call_1"));
+
+                        // Second tool result
+                        assert_eq!(request.messages[4].role, ModelRole::Tool);
+                        assert_eq!(request.messages[4].tool_call_id.as_deref(), Some("call_2"));
+                    }
+                    // Any other amount of messages is an error
+                    length => panic!("unexpected number of messages: {length}"),
                 }
 
                 // Get next model response
@@ -273,31 +301,42 @@ mod tests {
             .expect_generate()
             .times(3)
             .returning(move |request| {
-                // Validate first model request
-                if request.messages.len() == 1 {
-                    assert_eq!(request.messages[0].role, ModelRole::User);
-                }
+                // Validate messages sent in each round
+                match request.messages.len() {
+                    // First model request
+                    2 => {
+                        // System prompt must be the first message
+                        assert_eq!(request.messages[0].role, ModelRole::System);
+                        assert_eq!(request.messages[0].content.as_deref(), Some(SYSTEM_PROMPT));
 
-                // Validate second model request
-                if request.messages.len() == 3 {
-                    // Assistant response containing the first tool call
-                    assert_eq!(request.messages[1].role, ModelRole::Assistant);
-                    assert_eq!(request.messages[1].tool_calls.len(), 1);
+                        // User message
+                        assert_eq!(request.messages[1].role, ModelRole::User);
+                    }
+                    // Second model request
+                    4 => {
+                        // Assistant response containing the first tool call
+                        assert_eq!(request.messages[2].role, ModelRole::Assistant);
+                        assert_eq!(request.messages[2].tool_calls.len(), 1);
 
-                    // First tool result
-                    assert_eq!(request.messages[2].role, ModelRole::Tool);
-                    assert_eq!(request.messages[2].tool_call_id.as_deref(), Some("call_1"));
-                }
+                        // First tool result
+                        assert_eq!(request.messages[3].role, ModelRole::Tool);
+                        assert_eq!(request.messages[3].tool_call_id.as_deref(), Some("call_1"));
+                    }
+                    // Third model request
+                    6 => {
+                        // System prompt must remain first
+                        assert_eq!(request.messages[0].role, ModelRole::System);
 
-                // Validate third model request
-                if request.messages.len() == 5 {
-                    // Assistant response containing the second tool call
-                    assert_eq!(request.messages[3].role, ModelRole::Assistant);
-                    assert_eq!(request.messages[3].tool_calls.len(), 1);
+                        // Assistant response containing the second tool call
+                        assert_eq!(request.messages[4].role, ModelRole::Assistant);
+                        assert_eq!(request.messages[4].tool_calls.len(), 1);
 
-                    // Second tool result
-                    assert_eq!(request.messages[4].role, ModelRole::Tool);
-                    assert_eq!(request.messages[4].tool_call_id.as_deref(), Some("call_2"));
+                        // Second tool result
+                        assert_eq!(request.messages[5].role, ModelRole::Tool);
+                        assert_eq!(request.messages[5].tool_call_id.as_deref(), Some("call_2"));
+                    }
+                    // Any other amount of messages is an error
+                    length => panic!("unexpected number of messages: {length}"),
                 }
 
                 // Get next model response
